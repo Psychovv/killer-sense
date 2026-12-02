@@ -1,6 +1,6 @@
-# killer-sense — Arquitetura (Fase 2, RASCUNHO para aprovação)
+# killer-sense — Arquitetura
 
-Base: tudo o que está em [acer-interface.md](acer-interface.md). Onde algo ainda é SUPOSIÇÃO, este documento diz qual teste valida.
+Decisões, segurança, telemetria e interface do programa, hoje implementado e testado no PHN16-72 (ver [README.md](../README.md) e [testes-hardware.md](testes-hardware.md)). Base da interface de firmware: [acer-interface.md](acer-interface.md); onde algo ainda é SUPOSIÇÃO ali, este documento diz qual teste validou (ou não).
 
 ## 1. Decisões já tomadas pelo usuário (2026-11-05)
 | # | Decisão |
@@ -23,22 +23,18 @@ Motivos do Avalonia (comparado com WinUI 3 e WPF):
 
 Alternativas descartadas: WinUI 3 (mais "cara de Windows", um pouco mais pesado, empacotamento e bandeja mais trabalhosos); WPF (personalização profunda trabalhosa); Electron/Tauri (interface em navegador: é justamente o que deixa o PredatorSense pesado); C++/Rust/Python para o núcleo (mais risco ou mais trabalho num processo privilegiado, sem ganho real).
 
-Ambiente: hoje só há o runtime .NET 6 instalado. Será preciso o **SDK do .NET 10** (download pede aprovação). Os pacotes NuGet (Avalonia, gráficos, CIM) também são downloads e serão listados para aprovação antes da Fase 3.
+Ambiente: o notebook só tem o runtime .NET 6 instalado; o build usa o **SDK do .NET 10** em `tools/dotnet` (ver [CLAUDE.md](../CLAUDE.md)). Pacotes NuGet aprovados e fixados em `Directory.Packages.props` (§16).
 
 ## 3. Visão geral
 
 ```
-┌──────────────────────────────┐
-│ KillerSense.Tray  (usuário)   │  sempre ativo, sem janela: ícone, menu rápido
-│  Avalonia TrayIcon, Native AOT│  (modo, perfil, "voltar ao Auto"), abre a janela
-└──────────────┬───────────────┘
-               │ inicia sob demanda
-┌──────────────▼───────────────┐        pipe nomeado (ACL: usuário + SYSTEM)
+┌──────────────────────────────┐        pipe nomeado (ACL: usuário + SYSTEM)
 │ KillerSense.App  (usuário)    │ ◄──────────────────────────────────────────┐
-│  janela Avalonia, Native AOT  │   pedidos JSON  /  telemetria (stream)      │
-│  ENCERRA ao fechar a janela   │                                             │
+│  janela + bandeja, Avalonia   │   pedidos JSON  /  telemetria (stream)      │
+│  bandeja sempre ativa;        │                                             │
+│  janela fecha com a bandeja   │                                             │
+│  continuando                  │                                             │
 └──────────────────────────────┘                                              │
-  (a bandeja também fala com o serviço pelo mesmo pipe) ──────────────────────┤
                                                                               │
 ┌─────────────────────────────────────────────────────────────────────────┐   │
 │ KillerSense.Service  (LocalSystem, serviço do Windows)                   │◄──┘
@@ -66,9 +62,9 @@ Projetos da solução:
 | `KillerSense.Core` | modelos (perfis, curvas, telemetria), contratos do pipe, validação de configuração. Sem acesso a hardware. |
 | `KillerSense.Service` | serviço principal (laço de controle, telemetria, perfis, servidor do pipe). |
 | `KillerSense.Watchdog` | serviço mínimo de segurança (ver §6.3). |
-| `KillerSense.Tray` | ícone de bandeja (Avalonia, Native AOT, sem janela). Sem privilégio. Inicia com o Windows. |
-| `KillerSense.App` | janela principal (Avalonia, Native AOT). Sem privilégio. Processo encerra ao fechar a janela. |
-| `KillerSense.UI.Theme` | design system: cores, tipografia, estilos, controles próprios (curva, mostrador, gráfico). |
+| `KillerSense.App` | janela e bandeja num só processo (Avalonia 12, MVVM, com trimming — o plano original de dividir numa `KillerSense.Tray` separada em Native AOT foi abandonado, ver §13). Sem privilégio. O tema (`Theme/Grafite.axaml`) vive dentro deste projeto; não há um projeto de design system separado. |
+| `KillerSense.Gpu` | NVML e NVAPI, chamando as DLLs da NVIDIA direto. |
+| `KillerSense.Ipc` | mensagens JSON entre a janela e o serviço. |
 | `KillerSense.Tests` | testes unitários (curvas, histerese, failsafe, decodificação) com um firmware **simulado**. |
 | `KillerSense.HwTests` | roteiros de teste no hardware real (manuais, com aprovação). |
 
@@ -187,7 +183,7 @@ Frequência: 1 Hz para a interface; histórico em memória (ex.: 10 min) para gr
 - **Leve**: nada roda na interface que não seja visual. Toda lógica e todo acesso a hardware ficam no serviço.
 - **Clara sobre segurança**: o estado das fans (Auto do EC / Max / Curva / Emergência) aparece sempre, com destaque, e há um botão "Voltar ao Auto" em todas as telas e no menu da bandeja.
 
-### 12.2 Design system (`KillerSense.UI.Theme`) — a definir no protótipo
+### 12.2 Design system (`KillerSense.App/Theme`)
 - Tema escuro como padrão (claro opcional), uma cor de destaque configurável, tipografia única, ícones vetoriais.
 - Controles próprios: **editor de curva** (pontos arrastáveis, temperatura atual marcada na curva, faixa proibida abaixo do piso de segurança), **mostrador** (temperatura/RPM), **gráfico de linha** em tempo real, **seletor de modo** (Silencioso → Turbo), **seletor de cor por zona** do teclado.
 - Animações curtas e só por GPU (sem custo quando a janela está parada).
@@ -208,11 +204,8 @@ Frequência: 1 Hz para a interface; histórico em memória (ex.: 10 min) para gr
 Ícone com indicação do estado (Auto/Curva/Emergência), menu com: modo térmico, perfil, "Voltar ao Auto", abrir janela, sair (sair da bandeja **não** para o serviço).
 Feito: submenu "Perfis" (o último aplicado marcado; um clique aplica), "Voltar ao Auto"/"Retomar", abrir janela e encerrar.
 
-### 12.5 Protótipo antes do código (entrega da Fase 2)
-Protótipo v1 (2026-11-05): `docs/prototipo/index.html` (HTML estático, dados simulados). Para ver: `scripts/dev/serve-static.ps1 -Root docs/prototipo` e abrir `http://localhost:5173`. Estilos: **A · Pulso** (escuro, ciano, brilho) e **B · Grafite** (escuro neutro, violeta, sem brilho). É só referência visual; a interface real será feita em Avalonia.
-1. Protótipo visual estático das telas **Painel** e **Fans** (2 propostas de estilo para o usuário escolher).
-2. Ajustes até aprovação.
-3. Só então o design system vira código (na Fase 3, junto com as fans).
+### 12.5 Protótipo antes do código (histórico)
+Antes de escrever a interface em Avalonia, um protótipo visual estático (HTML, dados simulados) comparou dois estilos nas telas Painel e Fans: **A · Pulso** (escuro, ciano, brilho) e **B · Grafite** (escuro neutro, violeta, sem brilho). O usuário escolheu B · Grafite (2026-11-05, ver §17); os tokens do protótipo foram o ponto de partida de `KillerSense.App/Theme/Grafite.axaml`. O protótipo cumpriu esse papel e foi removido do repositório depois que a interface real ficou pronta e testada.
 
 ### 12.6 Metas de leveza (critérios de aceitação, medidos com o Gerenciador de Tarefas)
 | Situação | Meta (RAM somada) | Referência PredatorSense (medido 2026-11-05) |
@@ -231,8 +224,7 @@ Se uma meta não for atingida, é tratado como defeito.
 | Offset de clock da GPU usa função não pública da NVAPI | fica para a fase da GPU; decidir lá |
 | Sem leitura de potência da CPU (D2) | adiado para quando houver o driver |
 | Ghidra/engenharia reversa podem ter erro de interpretação | cada item só vira CONFIRMADO após teste no hardware |
-| Native AOT no Avalonia exige bindings compilados e cuidado com reflexão | usar `x:CompileBindings` desde o início; medir as metas de leveza a cada entrega |
-| Serviço em Native AOT pode não funcionar com o CIM/COM do WMI | o serviço roda normal (JIT); só bandeja e janela em AOT. Reavaliar depois |
+| Native AOT no Avalonia exige bindings compilados e cuidado com reflexão | **decidido:** o `KillerSense.App` publica só com trimming (`PublishTrimmed`), sem Native AOT; roda em JIT como o serviço e o watchdog. Mediu-se leveza suficiente (§"Leve" do README) sem precisar de AOT |
 
 ## 14. Plano de testes da Fase 3 (só fans)
 1. **A15** no hardware, uma escrita por vez, com HWiNFO aberto: Max (`0x00820009`), Custom (`0x00C30009`), `SetGamingFanSpeed` (ex.: 40% CPU), volta ao Auto.
@@ -259,16 +251,16 @@ Se uma meta não for atingida, é tratado como defeito.
 | Fase 4 | modos (A16, A18) → bateria (A8) → iluminação (A9) → GPU → perfis (teclado/sistema retirado) | 3 |
 | Depois | monitoramento extra; driver de baixo nível (potência da CPU) | decisão futura |
 
-## 16. Ambiente e dependências (Fase 3.0)
+## 16. Ambiente e dependências
 - **SDK .NET 10.0.403** (runtime 10.0.14), zip portátil da Microsoft em `tools/dotnet` (SHA-512 conferido, assinatura Microsoft). Instalado em 2026-11-05.
-- Pacotes NuGet propostos (versões estáveis mais recentes em 2026-11-05; aguardando aprovação):
+- Pacotes NuGet (aprovados em 2026-11-05, versões fixas em `Directory.Packages.props`):
 
 | Pacote | Versão | Autor | Usado em | Para quê |
 |---|---|---|---|---|
-| Avalonia | 12.1.5 | Avalonia Team | Tray, App, UI.Theme | interface |
-| Avalonia.Desktop | 12.1.5 | Avalonia Team | Tray, App | janela e bandeja no Windows |
+| Avalonia | 12.1.5 | Avalonia Team | App | interface |
+| Avalonia.Desktop | 12.1.5 | Avalonia Team | App | janela e bandeja no Windows |
 | Avalonia.Themes.Fluent | 12.1.5 | Avalonia Team | App | base dos controles (o tema Grafite fica por cima) |
-| CommunityToolkit.Mvvm | 8.4.2 | Microsoft | App, Tray | MVVM sem reflexão (compatível com Native AOT) |
+| CommunityToolkit.Mvvm | 8.4.2 | Microsoft | App | MVVM sem reflexão |
 | Microsoft.Management.Infrastructure | 3.0.0 | Microsoft | Firmware | WMI/CIM (o mesmo do PowerShell) |
 | Microsoft.Extensions.Hosting | 10.0.14 | Microsoft | Service, Watchdog | ciclo de vida do serviço |
 | Microsoft.Extensions.Hosting.WindowsServices | 10.0.14 | Microsoft | Service, Watchdog | integração com o Gerenciador de Serviços |
@@ -290,4 +282,4 @@ Se uma meta não for atingida, é tratado como defeito.
 - Comportamento "não brigar" com o PredatorSense (§7).
 - Metas de leveza (§12.6).
 
-**Estilo visual escolhido (2026-11-05): B · Grafite** — escuro neutro, destaque violeta, sem brilho, cantos menores (§12.5). Os tokens do protótipo (`body.b` em `docs/prototipo/index.html`) são o ponto de partida do `KillerSense.UI.Theme`.
+**Estilo visual escolhido (2026-11-05): B · Grafite** — escuro neutro, destaque violeta, sem brilho, cantos menores (§12.5). Os tokens do protótipo foram o ponto de partida de `KillerSense.App/Theme/Grafite.axaml`.
