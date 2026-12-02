@@ -1,5 +1,7 @@
 # Interface Acer (PHN16-72) — mapa vivo
 
+Tabela única com todos os registradores e campos mapeados: [§3.6](#36-tabela-consolidada--todos-os-registradores-e-campos-mapeados).
+
 Legenda:
 - **CONFIRMADO** = visto neste notebook.
 - **CONFIRMADO (ACPI)** = está escrito no código ACPI deste notebook, mas ainda não foi executado/medido. O comportamento real (EC/BIOS) pode diferir.
@@ -122,6 +124,67 @@ Outros GUIDs da SSDD (AA, AB, BE, BF, BK, BL, BG, BP; eventos 0xBC/0xBD) ainda s
 As ⛔ mexem em senha da BIOS, número de série/UUID, ordem de boot, gravação de firmware e defaults da BIOS. O projeto deve **bloquear explicitamente** essas classes (lista de permissão só com AcerGamingFunction, BatteryControl e, se preciso, AcerGenericMethod).
 
 `AcerGenericMethod` → `WMAE`: tudo via SMI (ids 1, 2, 3), formato opaco ao ACPI.
+
+### 3.6 Tabela consolidada — todos os registradores e campos mapeados
+Reúne num só lugar todo campo com nome ACPI/EC citado neste documento (cada um já detalhado, com teste e contexto, nas seções acima). "CONFIRMADO" aqui segue a legenda do topo do arquivo.
+
+**A. Registradores do EC com offset decompilado (DSDT, §3.3)**
+| Campo | Offset | Sensor/função no ACPI | Status |
+|---|---|---|---|
+| `CTML` | 0xB1 (177) | Temperatura da CPU (`GetGamingSysInfo` idx 1) | CONFIRMADO (A11) |
+| `C1FR` | 0x13 (19) | RPM da fan da CPU (idx 2) | CONFIRMADO (A4, A10) |
+| `G1FR` | 0x15 (21) | RPM da fan da GPU (idx 6) | CONFIRMADO (A4, A10) |
+| `G2FR` | 0x11 (17) | RPM de uma 2ª fan de GPU (idx 9) | SUPOSIÇÃO forte — sempre lê 0, modelo não tem essa fan |
+| `OPMS` | 0x2C (44) | Modo de operação (`GetGamingMiscSetting` 0x0B) | CONFIRMADO (Silencioso 0, Equilibrado 1, Desempenho 4, Turbo 5, Eco 6) |
+| `CPUF` | 0x37 (55) | % da fan CPU quando em Custom (`SetGamingFanSpeed` fan 1) | CONFIRMADO (ACPI + A15) |
+| `GPUF` | 0x3A (58) | % da fan GPU quando em Custom (fan 4) | CONFIRMADO (ACPI + A15) |
+| `GPU2` | 0x3B (59) | % de uma 2ª fan de GPU (fan 5) | CONFIRMADO (ACPI); sempre 0 neste modelo |
+| `EST1` | 0xB6 (182) | Sensor de temperatura extra (idx 3) | SUPOSIÇÃO |
+| `SKTC` | 0xB4 (180) | Temperatura de carcaça/sensor (idx 10) | SUPOSIÇÃO — leitura inválida (0) já vista |
+| `CTMP` | 0xB0 (176) | Temperatura da CPU (variante não usada pelo killer-sense) | SUPOSIÇÃO |
+| `FTBL` | 0x5C (92) | Tabela de fan (`Set/GetGamingFanTable`) | SUPOSIÇÃO — sempre lido como 0, não usado pelo PredatorSense |
+| `TKST` | 0x5B (91) | Tecla Turbo/Predator (`SetGamingLED`/Misc) | SUPOSIÇÃO — sempre lido como 0 |
+| `BBMS` | sem offset no DSDT (grupo 2 do `GetGamingSysInfo`) | bit de status, função desconhecida | SUPOSIÇÃO — sempre lido como 0, não usado |
+
+**B. Campos do EC só vistos via SMI, sem offset decompilado (gravados por `WMBH`, opacos ao ACPI)**
+| Campo | Gravado por | Significado | Status |
+|---|---|---|---|
+| `KBST` | `SetGamingLED` (`b0=8`) | Zonas do teclado acesas (bit0 = zona 1 … bit3 = zona 4) | CONFIRMADO no código + ACPI (T16) |
+| `LBST` | `SetGamingLED` (`b0=0x10`) | Equivalente ao `KBST` para a light bar | SUPOSIÇÃO — não aplicável a este modelo (sem light bar) |
+| `FMKY` | `SetGamingMiscSetting` (`b0=0x0F`) | Liga/desliga algo ligado à tecla de modos (`b1=1` liga, `2` desliga) | SUPOSIÇÃO — sempre lido como 1 (ligado); teste A12 adiado |
+| `KLSY` | efeito colateral de `SetGamingKBBacklight` (byte `[9]`, alvo) | Possível flag de sincronismo do alvo (teclado/light bar) | SUPOSIÇÃO |
+
+**C. Campos dentro do buffer de `SetGamingKBBacklight` / `SetGamingRgbKb` / `SetGamingLEDColor`/`LEDBehavior` (posição de byte, não offset de EC)**
+| Campo | Chamada · byte | Significado | Status |
+|---|---|---|---|
+| `KBLE` | `SetGamingKBBacklight[0]` | Efeito (0 Estático … 7 Cintilante; 8–10 existem na DLL mas não são usados) | CONFIRMADO no código (T16) |
+| `KBLS` | `SetGamingKBBacklight[1]` | Velocidade do efeito (1–9) | CONFIRMADO (T16) |
+| `KBBP` | `SetGamingKBBacklight[2]` | Brilho do teclado (0–100) | CONFIRMADO (T16); o modo Eco zera, Balanced restaura 100 |
+| `KBED` | `SetGamingKBBacklight[4]` | Direção do efeito (1 = direita, 2 = esquerda) | CONFIRMADO (T16) |
+| `KBCR`/`KBCG`/`KBCB` | `SetGamingKBBacklight[5..7]` | Cor usada pelo efeito (quando não é por zona) | SUPOSIÇÃO (nunca testado isoladamente; o estático usa `SetGamingRgbKb`) |
+| `KLES` | `SetGamingKBBacklight[8]` | Sempre enviado como 3 pela DLL; significado exato não confirmado | SUPOSIÇÃO |
+| byte `[9]` (sem nome ACPI conhecido) | `SetGamingKBBacklight[9]` | Alvo: 1 = teclado, 2 = light bar | CONFIRMADO no código |
+| `KB1R/G/B` … `KB4R/G/B` | `SetGamingRgbKb` (`b0` = máscara de zona) | Cor RGB de cada zona do teclado (zona 1 = esquerda) | CONFIRMADO (T16) |
+| `LB1`/`LB2` | `SetGamingRgbKb` (`b0=0, b4=1, b5=1/2`) | Cor da light bar (2 segmentos) | SUPOSIÇÃO — não aplicável a este modelo |
+| `LBET` | `SetGamingLEDBehavior` | Modo/comportamento da light bar | SUPOSIÇÃO — valor lido (4) nunca interpretado |
+| `LBLR`/`LBLG`/`LBLB` | `SetGamingLEDColor` | Cor RGB da light bar | SUPOSIÇÃO — não aplicável a este modelo |
+| `LBLT` | `SetGamingLEDColor` | Provável brilho da light bar | SUPOSIÇÃO forte |
+| `LBLF` | `SetGamingLEDColor` | Campo sem valor observado interpretável | SUPOSIÇÃO |
+
+**D. `BatteryControl` (`WMBE`, limite de carga)**
+| Campo | Função | Status |
+|---|---|---|
+| `uFunctionList` bit0 | Suporte a "Battery Boundary" (limite de ~80%) | CONFIRMADO (A8) |
+| `uFunctionList` bit1 | Possível calibração; não usado pelo killer-sense | SUPOSIÇÃO |
+| `uFunctionStatus[0]` | Estado da função (0 = desligado, 1 = ligado) | CONFIRMADO (A8) |
+
+**E. Memória/buffers compartilhados — não são dados do produto, só para não confundir com os campos acima**
+| Campo | Onde | O que é |
+|---|---|---|
+| `AGNS` | memória ACPI compartilhada | recebe `CTID = 0x4842` a cada chamada `WMBH`; não é o EC |
+| `BHGK` / `BHGL` | buffers de retorno do WMI, compartilhados com o PredatorSense | bytes não preenchidos pelo ACPI vêm com lixo da chamada anterior — nunca ler sem checar o que o ACPI de fato preenche |
+| `WSSP` | porta de I/O (0xD0) | porta de SMI usada por `WSMI` nas chamadas que viram SMI (`SetGamingProfile` etc.) |
+| `ECMM` / `PECM` | regiões MMIO em `0xFE0B0800`, 0x1000 bytes | a RAM do EC também acessível por memória, além da região `ERAM` (I/O 0x62/0x66) |
 
 ## Passo 4 — Software da Acer instalado (CONFIRMADO, só leitura)
 ### 4.1 Componentes
