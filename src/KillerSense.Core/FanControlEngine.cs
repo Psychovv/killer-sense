@@ -31,10 +31,15 @@ public enum EngineState
 /// <summary>Perfil de fans usado pelo motor (o perfil completo, com JSON, vem depois).</summary>
 public sealed record FanProfile(FanCurve CpuCurve, FanCurve GpuCurve, FanTuning Tuning, double CpuEntryTemperature, double GpuEntryTemperature)
 {
-    /// <summary>Perfil padrão do killer-sense (silencioso em repouso, assume a partir de 60/55 °C).</summary>
+    /// <summary>
+    /// Perfil padrão do killer-sense (silencioso em repouso, assume a partir de 60/55 °C).
+    /// Curva em "S": sobe devagar perto da entrada e acelera perto da emergência (95/87 °C), para não
+    /// ficar barulhento à toa e ainda assim sobrar fôlego antes do Max de emergência (i7/i9-14700/14900HX
+    /// + RTX 4070 Laptop: TjMax de 100 °C na CPU, limite térmico de 87 °C na GPU medido no A18).
+    /// </summary>
     public static FanProfile Default { get; } = new(
-        FanCurve.Create([new(60, 0), new(70, 25), new(80, 50), new(88, 80), new(95, 100)]),
-        FanCurve.Create([new(55, 0), new(65, 25), new(75, 50), new(82, 80), new(87, 100)]),
+        FanCurve.Create([new(60, 0), new(66, 10), new(72, 20), new(78, 35), new(84, 55), new(89, 75), new(93, 90), new(95, 100)]),
+        FanCurve.Create([new(55, 0), new(60, 10), new(65, 20), new(70, 32), new(75, 48), new(80, 65), new(84, 82), new(87, 100)]),
         new FanTuning(),
         SafetyPolicy.DefaultCpuEntryTemperature,
         SafetyPolicy.DefaultGpuEntryTemperature);

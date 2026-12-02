@@ -55,7 +55,7 @@ public class GpuTemperatureFeedTests
         var feed = new GpuTemperatureFeed();
         var s = e.Tick(1, feed.Update(GpuReading.Value(75)));
         Assert.Equal(FanDecision.Auto, s.Cpu);
-        Assert.Equal(FanDecision.Custom(50), s.Gpu);
+        Assert.Equal(FanDecision.Custom(48), s.Gpu); // GPU: 75→48
         Assert.Equal(75, s.GpuTemperature);
         s = e.Tick(1, feed.Update(GpuReading.Off));
         Assert.Equal(FanMode.Auto, fw.GetFanMode(Fan.Gpu)); // desligou ⇒ Auto do EC

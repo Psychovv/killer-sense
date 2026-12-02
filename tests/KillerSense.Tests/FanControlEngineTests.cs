@@ -30,10 +30,10 @@ public class FanControlEngineTests
         var (fw, e) = Make(75);
         var s = e.Tick(1);
         Assert.Equal(EngineState.Curve, s.State);
-        Assert.Equal(FanDecision.Custom(38), s.Cpu); // CPU: 70→25, 80→50 ⇒ 37,5 ⇒ 38
+        Assert.Equal(FanDecision.Custom(28), s.Cpu); // CPU: 72→20, 78→35 ⇒ 27,5 ⇒ 28
         Assert.Equal(FanDecision.Auto, s.Gpu);
         var sets = fw.Calls.Where(c => c.StartsWith("Set", StringComparison.Ordinal)).ToArray();
-        Assert.Equal(["SetFanSpeedPercent(Cpu,38)", "SetFanModes(0x00030001)"], sets);
+        Assert.Equal(["SetFanSpeedPercent(Cpu,28)", "SetFanModes(0x00030001)"], sets);
         Assert.True(s.ManualActive);
     }
 
@@ -42,9 +42,9 @@ public class FanControlEngineTests
     {
         var (fw, e) = Make(75);
         var s = e.Tick(1, gpuTemperature: 75);
-        Assert.Equal(FanDecision.Custom(50), s.Gpu); // GPU: 75→50
+        Assert.Equal(FanDecision.Custom(48), s.Gpu); // GPU: 75→48
         var sets = fw.Calls.Where(c => c.StartsWith("Set", StringComparison.Ordinal)).ToArray();
-        Assert.Equal(["SetFanSpeedPercent(Cpu,38)", "SetFanSpeedPercent(Gpu,50)", "SetFanModes(0x00C30009)"], sets);
+        Assert.Equal(["SetFanSpeedPercent(Cpu,28)", "SetFanSpeedPercent(Gpu,48)", "SetFanModes(0x00C30009)"], sets);
     }
 
     [Fact]
